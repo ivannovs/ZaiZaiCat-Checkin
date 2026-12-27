@@ -328,7 +328,7 @@ class AgentRouterAPI:
         if code:
             return code, '首次授权，已自动提交同意表单'
 
-        if '/login' in resp.url or 'Sign in to GitHub' in resp.text:
+        if '/login?' in resp.url or resp.url.rstrip('/').endswith('/login') or 'Sign in to GitHub' in resp.text:
             raise RuntimeError(
                 'GitHub 登录态无效或已过期，请更新配置中的 github_session')
         raise RuntimeError(

@@ -214,3 +214,8 @@ config/*.json.tmp
 
 # IDE internal docs
 .trae/
+
+# 本地运行产物
+logs/
+__pycache__/
+*.pyc

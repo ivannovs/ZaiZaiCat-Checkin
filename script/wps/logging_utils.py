@@ -2,6 +2,8 @@
 # -*- coding: utf-8 -*-
 """WPS 脚本统一日志配置。"""
 
+from __future__ import annotations
+
 import logging
 from typing import Any, Mapping, MutableMapping, Optional
 

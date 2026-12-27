@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import random
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -43,7 +44,7 @@ JITTER_MAX_SECONDS = int(os.environ.get('WORKBUDDY_JITTER_MAX', '600'))
 class WorkBuddyTasks:
     """WorkBuddy签到任务自动化执行类"""
 
-    def __init__(self, config_path: str = None):
+    def __init__(self, config_path: str = None, account_indices=None):
         """
         初始化任务执行器
 
@@ -57,6 +58,7 @@ class WorkBuddyTasks:
 
         self.accounts: List[Dict[str, Any]] = []
         self.logger = self._setup_logger()
+        self.account_indices = account_indices
         self._init_accounts()
         self.account_results: List[Dict[str, Any]] = []
 
@@ -189,6 +191,10 @@ class WorkBuddyTasks:
             self.logger.info(f"{account_name} - 查询签到状态")
             status = api.get_checkin_status()
 
+            # 状态查询阶段可能触发令牌刷新，先回写避免后续提前返回丢失新令牌
+            if api.token_refreshed:
+                self._save_refreshed_token(account_index, api)
+
             if not status['success']:
                 error_msg = status.get('error', '查询签到状态失败')
                 if status.get('error_type') == 'token_expired':
@@ -281,12 +287,14 @@ class WorkBuddyTasks:
             self.logger.warning("没有需要处理的账号")
             return
 
-        for idx, account_info in enumerate(self.accounts):
+        indices = self.account_indices if self.account_indices is not None else list(range(len(self.accounts)))
+        selected = [(i, self.accounts[i]) for i in indices if 0 <= i < len(self.accounts)]
+        for pos, (idx, account_info) in enumerate(selected):
             result = self.process_account(idx, account_info)
             self.account_results.append(result)
 
             # 处理完一个账号后，如果还有下一个账号，则等待5-10秒
-            if idx < len(self.accounts) - 1:
+            if pos < len(selected) - 1:
                 delay = random.uniform(5, 10)
                 self.logger.info(f"\n⏱️  等待 {delay:.1f} 秒后处理下一个账号...")
                 time.sleep(delay)
@@ -367,8 +375,34 @@ class WorkBuddyTasks:
 def main():
     """主函数"""
     try:
-        tasks = WorkBuddyTasks()
+        raw = os.environ.get("WORKBUDDY_ACCOUNT_INDEX", "").strip()
+        indices = None
+        if raw:
+            indices = []
+            for part in raw.split(","):
+                part = part.strip()
+                if part.isdigit():
+                    indices.append(int(part))
+        tasks = WorkBuddyTasks(account_indices=indices)
         tasks.run()
+        # 签到完成后顺手刷新 190 自托管状态页（失败不影响签到结果）
+        try:
+            subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[2] / 'ops' / 'render_checkin_page.py')],
+                check=False, timeout=60,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            pass
+        # 同步脱敏版到 GitHub Pages
+        try:
+            with open('/root/workbuddy_checkin/logs/pages_publish.log', 'a', encoding='utf-8') as _lf:
+                subprocess.run(
+                    [sys.executable, '/root/workbuddy_checkin/ops/publish_pages_checkin.py'],
+                    check=False, timeout=180, stdout=_lf, stderr=subprocess.STDOUT,
+                )
+        except Exception:
+            pass
 
     except FileNotFoundError as e:
         print(f"❌ 错误: {e}")
