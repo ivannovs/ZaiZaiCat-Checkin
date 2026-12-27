@@ -314,7 +314,7 @@ class NotificationManager:
             'touser': self._get_config_value('qywx', 'touser', 'QYWX_TOUSER', ''),
             'media_id': self._get_config_value('qywx', 'media_id', 'QYWX_MEDIA_ID', ''),
             'origin': self._get_config_value('qywx', 'origin', 'QYWX_ORIGIN', ''),
-            'card_url': self._get_config_value('qywx', 'card_url', 'QYWX_CARD_URL', 'https://home.qq123.online/checkin.html'),
+            'card_url': self._get_config_value('qywx', 'card_url', 'QYWX_CARD_URL', 'https://home.qq123.online:10443/checkin.html'),
         }
 
     def _load_pushplus_config(self) -> Dict[str, str]:
@@ -729,7 +729,7 @@ class NotificationManager:
                     "textcard": {
                         "title": title,
                         "description": content,
-                        "url": self.qywx_config.get('card_url') or 'https://home.qq123.online/checkin.html',
+                        "url": self.qywx_config.get('card_url') or 'https://home.qq123.online:10443/checkin.html',
                         "btntxt": "详情"
                     }
                 }
