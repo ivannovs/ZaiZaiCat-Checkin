@@ -229,3 +229,9 @@ config/*_session.json
 
 # GitHub 登录凭据（禁止入库）
 config/github_login.json
+
+# Cloudflare API token
+config/cloudflare_token.txt
+
+# Cloudflare Account ID
+config/cloudflare_account.txt
