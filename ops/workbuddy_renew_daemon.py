@@ -72,6 +72,10 @@ def main():
         if QR_PNG.exists():
             QR_PNG.unlink()
         print('all healthy, no renewal needed')
+        # 巡检完成，刷新 190 状态页并同步 GitHub Pages（每 10 分钟一次）
+        run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
+        run([PY_EXE, str(BASE / 'ops' / 'publish_pages_checkin.py')], timeout=240)
+        print('dashboard refreshed', flush=True)
         return 0
 
     idx, name, reason = pending[0]
