@@ -272,6 +272,8 @@ def main():
         else:
             bal_html = esc(f'${bal.group(1)}' if bal else '—')
         t = mod_mtime(BASE / 'logs' / 'agentrouter.log')
+        if bal_html.startswith('$'):
+            note = re.sub(r'（[^）]*余额[^）]*）', '', note).strip()
         grp = ar_bal.get('group') or ''
         if grp:
             note = note + f"｜分组 {grp}"

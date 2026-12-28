@@ -222,3 +222,7 @@ __pycache__/
 
 # 无头浏览器登录态（含 Cookie，禁止提交）
 chrome_profile/
+# 会话/凭据类文件，禁止入库
+config/agentrouter_session.json
+config/*session*.json
+config/*_session.json
