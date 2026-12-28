@@ -226,3 +226,6 @@ chrome_profile/
 config/agentrouter_session.json
 config/*session*.json
 config/*_session.json
+
+# GitHub 登录凭据（禁止入库）
+config/github_login.json

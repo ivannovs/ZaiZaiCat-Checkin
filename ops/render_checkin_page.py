@@ -77,6 +77,16 @@ def main():
     cfg = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
     accounts = cfg.get("workbuddy", {}).get("accounts", [])
 
+    try:
+        gh_state = json.loads((BASE / "logs" / "agentrouter_github_state.json").read_text(encoding="utf-8"))
+    except Exception:
+        gh_state = {}
+
+    try:
+        gh_mobile = json.loads((BASE / "logs" / "github_mobile_state.json").read_text(encoding="utf-8"))
+    except Exception:
+        gh_mobile = {}
+
     renew = {}
     try:
         renew = json.loads(RENEW_STATE.read_text(encoding='utf-8'))
@@ -277,6 +287,12 @@ def main():
         grp = ar_bal.get('group') or ''
         if grp:
             note = note + f"｜分组 {grp}"
+        if gh_state:
+            if gh_state.get('ok'):
+                note = note + f"｜GitHub 会话正常（探活 {gh_state.get('checked_at','')[5:16]}）"
+            else:
+                note = note + "｜GitHub 会话失效，需续期"
+                badge = badge_bad('GitHub 失效')
         ar_rows.append(
             f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
             f"<td>{badge}</td><td class='num'>{bal_html}</td>"
@@ -336,6 +352,17 @@ def main():
             f"<td class='num'>{esc(pt.group(1) + ' pt' if pt else '—')}</td>"
             f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
         )
+
+    gh_mobile_pending = gh_mobile.get('status') == 'waiting_confirm' and gh_mobile.get('digits')
+    if gh_mobile_pending and not args.mask:
+        gh_banner = ("<section class='renew'><h2>🔄 GitHub 会话续期：请在 GitHub Mobile App 输入数字 "
+                     + esc(gh_mobile.get('digits')) + "</h2>"
+                     "<p>打开 GitHub Mobile App 的登录确认请求，输入上面的两位数字并批准，后台会自动完成续期。"
+                     "（发起时间 " + esc(str(gh_mobile.get('ts') or '')) + "）</p></section>")
+    elif gh_mobile_pending:
+        gh_banner = "<section class='renew'><h2>🔄 GitHub 会话续期待确认</h2><p>请在 190 内网页完成 GitHub Mobile 确认。</p></section>"
+    else:
+        gh_banner = ""
 
     if renew_pending:
         if args.mask:
@@ -414,6 +441,7 @@ footer{{color:var(--muted);font-size:12px;margin-top:16px}}
   <div class="card{' danger' if earliest_days <= 3 else ''}"><div class="k">最早 access 到期</div><div class="v" style="font-size:19px">{earliest_str} <small>(剩 {earliest_days:.1f} 天)</small></div></div>
 </div>
 {renew_banner}
+{gh_banner}
 <section><h2>WorkBuddy 账号</h2>
 <table><thead><tr><th>账号</th><th>域</th><th>今日状态</th><th>连签天数</th><th>每日积分</th><th>access 到期</th><th>refresh 到期</th><th>说明</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="8">暂无账号</td></tr>'}</tbody></table></section>

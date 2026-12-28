@@ -44,6 +44,22 @@ def run(cmd, timeout=1800):
     return subprocess.run(cmd, cwd=str(BASE), capture_output=True, text=True, timeout=timeout)
 
 
+def ensure_github_mobile_renew():
+    """GitHub 会话失效时在后台发起 GitHub Mobile 确认；已在等待则不重复发起。"""
+    state_file = BASE / 'logs' / 'github_mobile_state.json'
+    try:
+        st = json.loads(state_file.read_text(encoding='utf-8'))
+    except Exception:
+        st = {}
+    if st.get('status') == 'waiting_confirm':
+        print('github mobile confirm already pending, skip new request', flush=True)
+        return
+    subprocess.Popen([PY_EXE, str(BASE / 'ops' / 'github_mobile_renew.py'), '600'],
+                     cwd=str(BASE), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    print('github mobile renew started in background', flush=True)
+
+
 def main():
     cfg = json.loads(TOKEN_FILE.read_text(encoding='utf-8'))
     accounts = cfg['workbuddy']['accounts']
@@ -72,7 +88,11 @@ def main():
         if QR_PNG.exists():
             QR_PNG.unlink()
         print('all healthy, no renewal needed')
-        # 巡检完成：检查 Agent Router 签到失败告警、刷新余额，再刷新 190 状态页与 GitHub Pages
+        # 巡检完成：探测 GitHub 会话、检查 Agent Router 签到失败告警、刷新余额，再刷新状态页与 GitHub Pages
+        gh = run([PY_EXE, str(BASE / 'ops' / 'agentrouter_github_probe.py')], timeout=90)
+        print('github probe:', (gh.stdout or gh.stderr).strip()[:160], flush=True)
+        if gh.returncode != 0:
+            ensure_github_mobile_renew()
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_alert_guard.py')], timeout=60)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_balance.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
@@ -90,6 +110,7 @@ def main():
     print((r.stdout or r.stderr).strip()[-1000:], flush=True)
     if r.returncode == 0:
         run([PY_EXE, str(BASE / 'script' / 'workbuddy' / 'main.py')], timeout=180)
+        run([PY_EXE, str(BASE / 'ops' / 'agentrouter_github_probe.py')], timeout=90)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_alert_guard.py')], timeout=60)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_balance.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
