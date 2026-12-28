@@ -246,8 +246,12 @@ def main():
     def badge_warn(txt='待签'):
         return f'<span class="badge warn">{esc(txt)}</span>'
 
-    # ---- Agent Router 详情 ----
+    # ---- Agent Router 详情（余额优先取每 10 分钟刷新的实时值） ----
     ar_lines = mod_lines(BASE / 'logs' / 'agentrouter.log')
+    try:
+        ar_bal = json.loads((BASE / 'logs' / 'agentrouter_balance.json').read_text(encoding='utf-8'))
+    except Exception:
+        ar_bal = {}
     ar_rows = []
     for acc in cfg.get('agentrouter', {}).get('accounts', []):
         name = acc.get('account_name') or '未命名'
@@ -257,11 +261,23 @@ def main():
         ok = ('✅' in hit or '已签到' in hit)
         badge = badge_ok('已签到') if ok else (badge_bad('失败') if hit else badge_warn('无记录'))
         note = mask_text(hit.split(' - ', 2)[-1] if hit else '今日暂无运行记录')
-        bal_s = f'${bal.group(1)}' if bal else '—'
+        live_bal = ar_bal.get('quota_usd')
+        bal_html = ''
+        if live_bal is not None and (ar_bal.get('account_name') in (name, '') or not ar_bal.get('account_name')):
+            bal_html = f'${live_bal:.2f}'
+            if ar_bal.get('status') == 'ok' and ar_bal.get('updated_at'):
+                bal_html += f"<br><small>实时 {ar_bal['updated_at'][5:16]}</small>"
+            elif ar_bal.get('status') == 'stale':
+                bal_html += '<br><small>会话待刷新</small>'
+        else:
+            bal_html = esc(f'${bal.group(1)}' if bal else '—')
         t = mod_mtime(BASE / 'logs' / 'agentrouter.log')
+        grp = ar_bal.get('group') or ''
+        if grp:
+            note = note + f"｜分组 {grp}"
         ar_rows.append(
             f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
-            f"<td>{badge}</td><td class='num'>{esc(bal_s)}</td>"
+            f"<td>{badge}</td><td class='num'>{bal_html}</td>"
             f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
         )
 

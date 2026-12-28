@@ -35,6 +35,7 @@ Date: 2026-09-10
 
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -121,6 +122,27 @@ class AgentRouterTasks:
         }
         return summary
 
+    def _save_session(self, session, account_index: int, summary: Dict[str, Any]):
+        """保存站点会话 Cookie，供每 10 分钟轻量刷新余额复用（不重复登录）"""
+        try:
+            cookies = {}
+            for c in session.cookies:
+                cookies[c.name] = c.value
+            user_id = session.headers.get('new-api-user') or ''
+            state = {
+                'cookies': cookies,
+                'user_id': str(user_id),
+                'display_name': summary.get('display_name') or '',
+                'quota_usd': summary.get('quota_usd'),
+                'updated_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+            }
+            path = self.config_path.parent / 'agentrouter_session.json'
+            path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+            os.chmod(path, 0o600)
+            self.logger.info(f'💾 已保存 Agent Router 会话与余额（${summary.get("quota_usd")}）')
+        except Exception as exc:
+            self.logger.warning(f'⚠️ 保存 Agent Router 会话失败: {exc}')
+
     def process_account(self, account_index: int, account_info: Dict[str, Any]) -> Dict[str, Any]:
         """
         处理单个账号的签到（即重新登录）
@@ -170,6 +192,7 @@ class AgentRouterTasks:
             result['quota_usd'] = summary.get('quota_usd')
             result['display_name'] = summary.get('display_name')
             result['message'] += f"（当前余额 ${summary.get('quota_usd')}）"
+            self._save_session(login['session'], account_index, summary)
         else:
             self.logger.warning(f"⚠️ {account_name}: 签到已完成，但查询余额失败"
                                 f"（{summary.get('error')}）")

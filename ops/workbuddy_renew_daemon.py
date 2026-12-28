@@ -72,7 +72,8 @@ def main():
         if QR_PNG.exists():
             QR_PNG.unlink()
         print('all healthy, no renewal needed')
-        # 巡检完成，刷新 190 状态页并同步 GitHub Pages（每 10 分钟一次）
+        # 巡检完成：刷新 Agent Router 余额，再刷新 190 状态页与 GitHub Pages
+        run([PY_EXE, str(BASE / 'ops' / 'agentrouter_balance.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'publish_pages_checkin.py')], timeout=240)
         print('dashboard refreshed', flush=True)
@@ -88,6 +89,7 @@ def main():
     print((r.stdout or r.stderr).strip()[-1000:], flush=True)
     if r.returncode == 0:
         run([PY_EXE, str(BASE / 'script' / 'workbuddy' / 'main.py')], timeout=180)
+        run([PY_EXE, str(BASE / 'ops' / 'agentrouter_balance.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'publish_pages_checkin.py')], timeout=180)
         print('renewal completed and page published', flush=True)
