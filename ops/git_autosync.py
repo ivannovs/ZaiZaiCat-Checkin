@@ -39,7 +39,7 @@ def main():
     if c.returncode != 0:
         return 1
     for label, cmd in [
-        ('direct', ['git', '-c', 'http.proxy=', 'push', 'origin', 'main']),
+        ('direct', ['git', 'push', 'origin', 'main']),
         ('proxy', ['git', '-c', 'http.proxy=socks5h://127.0.0.1:10808', 'push', 'origin', 'main']),
     ]:
         p = run(cmd)

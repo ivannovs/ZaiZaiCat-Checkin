@@ -41,7 +41,7 @@ def main():
 
     # 盘中优先直连 GitHub（已实测可达）；失败再走夜间 v2rayN 10808 代理
     attempts = [
-        ("direct", ["git", "-c", "http.proxy=", "-c", "https.proxy=", "push", "origin", "main"]),
+        ("direct", ["git", "push", "origin", "main"]),
         ("proxy",  ["git", "-c", "http.proxy=socks5h://127.0.0.1:10808", "push", "origin", "main"]),
     ]
     for label, cmd in attempts:
