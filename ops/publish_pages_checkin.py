@@ -44,7 +44,8 @@ def main():
         ("direct", ["git", "push", "origin", "main"]),
         ("proxy",  ["git", "-c", "http.proxy=socks5h://127.0.0.1:10808", "push", "origin", "main"]),
     ]
-    for label, cmd in attempts:
+    for item in attempts:
+        label, cmd = item[0], item[1]
         p = run(cmd)
         print(f"push[{label}] rc={p.returncode}", (p.stdout.strip() or p.stderr.strip())[:300])
         if p.returncode == 0:
