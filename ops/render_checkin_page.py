@@ -434,7 +434,7 @@ def main():
 调用 {cf_usage.get('calls', 0)} 次 ｜ 更新 {esc(str(cf_usage.get('updated_at') or '—'))}
 <div style="height:9px;background:#dbe3ee;border-radius:5px;margin-top:8px">
 <div style="height:9px;width:{cf_pct:.1f}%;background:{'#dc2626' if cf_pct>85 else '#0f9d58'};border-radius:5px"></div></div>
-<small>统计自本机 WorkBuddy/WorkBuddy Code 经 18766 转发的调用；直连 Cloudflare 的用量需授权 Analytics: Read 后才能计入。</small>
+<small>数据来自 Cloudflare GraphQL Analytics（全账户官方统计，含直连与转发）；每 10 分钟刷新，UTC 00:00 重置。</small>
 </div>
 <table><thead><tr><th>模型 ID / 客户端名</th><th>说明</th><th>档位</th><th>Neurons/百万 token（输入/输出）</th><th>备注</th></tr></thead>
 <tbody>{cf_rows}</tbody></table>

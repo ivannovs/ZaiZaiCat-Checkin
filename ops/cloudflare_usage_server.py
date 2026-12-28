@@ -30,13 +30,18 @@ class H(BaseHTTPRequestHandler):
             neurons = float(body.get('neurons') or 0.0)
             model = str(body.get('model') or '')
             d = load()
-            d['neurons'] = round(d['neurons'] + neurons, 4)
-            d['calls'] = int(d.get('calls') or 0) + 1
-            by = d.setdefault('by_model', {})
-            by[model] = round(float(by.get(model) or 0) + neurons, 4)
-            d['updated_at'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-            d['daily'] = DAILY
-            d['remaining'] = round(max(0.0, DAILY - d['neurons']), 4)
+            # 官方 GraphQL 数据优先：此时只记 relay 旁路计数，不覆盖官方统计
+            if d.get('source') == 'cloudflare_graphql':
+                d['relay_neurons'] = round(float(d.get('relay_neurons') or 0) + neurons, 4)
+                d['relay_calls'] = int(d.get('relay_calls') or 0) + 1
+            else:
+                d['neurons'] = round(d['neurons'] + neurons, 4)
+                d['calls'] = int(d.get('calls') or 0) + 1
+                by = d.setdefault('by_model', {})
+                by[model] = round(float(by.get(model) or 0) + neurons, 4)
+                d['updated_at'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                d['daily'] = DAILY
+                d['remaining'] = round(max(0.0, DAILY - d['neurons']), 4)
             with open(OUT, 'w', encoding='utf-8') as f:
                 json.dump(d, f, ensure_ascii=False, indent=2)
             os.chmod(OUT, 0o600)

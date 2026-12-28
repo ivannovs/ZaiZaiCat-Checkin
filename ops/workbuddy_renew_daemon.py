@@ -90,6 +90,7 @@ def main():
         print('all healthy, no renewal needed')
         # 巡检完成：探测 GitHub 会话、检查 Agent Router 签到失败告警、刷新余额，再刷新状态页与 GitHub Pages
         gh = run([PY_EXE, str(BASE / 'ops' / 'agentrouter_github_probe.py')], timeout=90)
+        run([PY_EXE, str(BASE / 'ops' / 'cloudflare_usage.py')], timeout=60)
         print('github probe:', (gh.stdout or gh.stderr).strip()[:160], flush=True)
         if gh.returncode != 0:
             ensure_github_mobile_renew()
@@ -111,6 +112,7 @@ def main():
     if r.returncode == 0:
         run([PY_EXE, str(BASE / 'script' / 'workbuddy' / 'main.py')], timeout=180)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_github_probe.py')], timeout=90)
+        run([PY_EXE, str(BASE / 'ops' / 'cloudflare_usage.py')], timeout=60)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_alert_guard.py')], timeout=60)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_balance.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
