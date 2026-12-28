@@ -72,7 +72,8 @@ def main():
         if QR_PNG.exists():
             QR_PNG.unlink()
         print('all healthy, no renewal needed')
-        # 巡检完成：刷新 Agent Router 余额，再刷新 190 状态页与 GitHub Pages
+        # 巡检完成：检查 Agent Router 签到失败告警、刷新余额，再刷新 190 状态页与 GitHub Pages
+        run([PY_EXE, str(BASE / 'ops' / 'agentrouter_alert_guard.py')], timeout=60)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_balance.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'publish_pages_checkin.py')], timeout=240)
@@ -89,6 +90,7 @@ def main():
     print((r.stdout or r.stderr).strip()[-1000:], flush=True)
     if r.returncode == 0:
         run([PY_EXE, str(BASE / 'script' / 'workbuddy' / 'main.py')], timeout=180)
+        run([PY_EXE, str(BASE / 'ops' / 'agentrouter_alert_guard.py')], timeout=60)
         run([PY_EXE, str(BASE / 'ops' / 'agentrouter_balance.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'render_checkin_page.py')], timeout=120)
         run([PY_EXE, str(BASE / 'ops' / 'publish_pages_checkin.py')], timeout=180)
