@@ -22,6 +22,7 @@ from script.workbuddy.api import WorkBuddyAPI
 
 TOKEN_FILE = BASE / "config" / "token.json"
 OUT_FILE = Path("/usr/share/nginx/html/checkin.html")
+RENEW_STATE = BASE / "logs" / "renew_state.json"
 TZ = datetime.timezone(datetime.timedelta(hours=8))
 
 HEARTBEATS = [
@@ -76,10 +77,17 @@ def main():
     cfg = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
     accounts = cfg.get("workbuddy", {}).get("accounts", [])
 
+    renew = {}
+    try:
+        renew = json.loads(RENEW_STATE.read_text(encoding='utf-8'))
+    except Exception:
+        renew = {}
+    renew_pending = renew.get('status') in ('starting', 'waiting_scan', 'selected')
+
     rows = []
     checked = 0
     earliest_exp = None
-    for acc in accounts:
+    for idx, acc in enumerate(accounts):
         name = acc.get("account_name") or "未命名"
         domain = acc.get("domain") or ""
         if args.mask:
@@ -113,6 +121,8 @@ def main():
         credit = st.get("daily_credit", 0) if st.get("success") else 0
         exp_cls = "exp-soon" if days_left <= 3 else ("exp-mid" if days_left <= 7 else "")
         exp_text = f"{fmt(a_exp)} <small>(剩 {days_left:.1f} 天)</small>" if a_exp else "未知"
+        if renew_pending and renew.get('account') == idx:
+            exp_text += ' <span class="badge warn">待扫码续期</span>' 
         rows.append(
             "<tr>"
             f"<td class='name'>{esc(name)}</td>"
@@ -309,6 +319,20 @@ def main():
             f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
         )
 
+    if renew_pending:
+        if args.mask:
+            renew_banner = "<section class=\'renew\'><h2>🔄 待扫码续期</h2><p>有账号需要续期，二维码仅在 190 内网展示。</p></section>"
+        else:
+            rname = esc(renew.get('account_name') or '未知账号')
+            rreason = esc(renew.get('reason') or '登录态需更新')
+            renew_banner = (
+                "<section class=\'renew\'><h2>🔄 请扫码续期：" + rname + "</h2>"
+                "<p>原因：" + rreason + "；请打开 <a href=\"/checkin_qr.png\" target=\"_blank\">登录二维码</a>"
+                " 用对应微信扫码，后台会自动完成续期（二维码每 90 秒自动刷新）。</p></section>"
+            )
+    else:
+        renew_banner = ""
+
     detail_sections = f"""<section><h2>Agent Router 账号</h2>
 <table><thead><tr><th>账号</th><th>今日状态</th><th>余额</th><th>最近运行</th><th>说明</th></tr></thead>
 <tbody>{''.join(ar_rows) or '<tr><td colspan="5">暂无账号</td></tr>'}</tbody></table></section>
@@ -359,6 +383,9 @@ tr:last-child td{{border-bottom:0}}
 .ok{{color:var(--ok)}}
 .warn{{color:var(--warn)}}
 small{{color:var(--muted)}}
+.renew{{background:#fff8e6;border-color:#f5c76b}}
+.renew h2{{color:#b45309}}
+.renew a{{color:#b45309;font-weight:600}}
 footer{{color:var(--muted);font-size:12px;margin-top:16px}}
 </style></head><body><div class="wrap">
 <h1>190 自动签到状态</h1>
@@ -368,6 +395,7 @@ footer{{color:var(--muted);font-size:12px;margin-top:16px}}
   <div class="card"><div class="k">今日已签</div><div class="v">{checked} <small>/ {len(accounts)}</small></div></div>
   <div class="card{' danger' if earliest_days <= 3 else ''}"><div class="k">最早 access 到期</div><div class="v" style="font-size:19px">{earliest_str} <small>(剩 {earliest_days:.1f} 天)</small></div></div>
 </div>
+{renew_banner}
 <section><h2>WorkBuddy 账号</h2>
 <table><thead><tr><th>账号</th><th>域</th><th>今日状态</th><th>连签天数</th><th>每日积分</th><th>access 到期</th><th>refresh 到期</th><th>说明</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="8">暂无账号</td></tr>'}</tbody></table></section>

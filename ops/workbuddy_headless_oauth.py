@@ -17,9 +17,19 @@ BASE = Path('/root/workbuddy_checkin')
 TOKEN_FILE = BASE / 'config' / 'token.json'
 CHROME_PROFILE = BASE / 'chrome_profile'
 QR_PNG = Path('/usr/share/nginx/html/checkin_qr.png')
+RENEW_STATE = BASE / 'logs' / 'renew_state.json'
+QR_URL = 'https://home.qq123.online:10443/checkin_qr.png'
 API = 'https://www.codebuddy.cn'
 UA = ('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/106.0.0.0 Safari/537.36')
+
+
+def write_state(status, **extra):
+    RENEW_STATE.parent.mkdir(parents=True, exist_ok=True)
+    data = {'status': status, 'qr_url': QR_URL,
+            'ts': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+    data.update(extra)
+    RENEW_STATE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 def claims(t):
@@ -50,6 +60,7 @@ def main():
         return st, u
     state, url = new_state()
     print(f'[{args.account}] {name} state={state}', flush=True)
+    write_state('waiting_scan', account=args.account, account_name=name)
 
     CHROME_PROFILE.mkdir(parents=True, exist_ok=True)
     subprocess.run(["pkill", "-f", "remote-debugging-port=9223"], capture_output=True)
@@ -86,7 +97,7 @@ def main():
         os.chmod(QR_PNG, 0o644)
         title = asyncio.get_event_loop().run_until_complete(page.title())
         print('QR saved:', QR_PNG, 'title=', title, flush=True)
-        print('请用【%s】微信扫码：https://home.qq123.online:10443/checkin_qr.png' % name, flush=True)
+        print('请用【%s】微信扫码：%s' % (name, QR_URL), flush=True)
 
         deadline = time.time() + args.timeout
         last_refresh = time.time()
@@ -134,13 +145,27 @@ def main():
                         loop.run_until_complete(page.screenshot({'path': str(QR_PNG)}))
                     if clicked:
                         selected = True
+                        write_state('selected', account=args.account, account_name=name)
                         print('auto-selected:', clicked, 'body=', body[:260].replace('\n', ' '), flush=True)
                         loop.run_until_complete(page.screenshot({'path': str(QR_PNG)}))
                         os.chmod(QR_PNG, 0o644)
                         time.sleep(2)
             except Exception as e:
                 print('page inspect err', e, flush=True)
-            # 不自动刷新二维码，避免覆盖扫码后的账号选择页
+            # 仅在二维码页刷新，避免覆盖扫码后的账号选择页
+            if not selected and '微信扫码登录' in body and time.time() - last_refresh > 90:
+                state, url = new_state()
+                loop.run_until_complete(page.goto(url, {'waitUntil': 'domcontentloaded', 'timeout': 30000}))
+                for _ in range(15):
+                    b2 = loop.run_until_complete(page.evaluate('document.body.innerText')) or ''
+                    if '微信扫码登录' in b2:
+                        break
+                    time.sleep(1)
+                time.sleep(1)
+                loop.run_until_complete(page.screenshot({'path': str(QR_PNG)}))
+                os.chmod(QR_PNG, 0o644)
+                last_refresh = time.time()
+                print('QR refreshed, state=', state, flush=True)
             try:
                 t = requests.get(f'{API}/v2/plugin/auth/token?state={state}', headers=h, timeout=20).json()
                 if t.get('code') in (0, 200) and t.get('data', {}).get('accessToken'):
@@ -155,6 +180,7 @@ def main():
                                 'domain': data.get('domain') or 'www.codebuddy.cn'})
                     TOKEN_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding='utf-8')
                     os.chmod(TOKEN_FILE, 0o600)
+                    write_state('done', account=args.account, account_name=name)
                     print(f'✅ [{args.account}] {name} 已更新 | device_id={c.get("device_id")} | sid={c.get("sid")} | iss={c.get("iss")}', flush=True)
                     return
             except SystemExit:
@@ -162,6 +188,7 @@ def main():
             except Exception as e:
                 print('poll err', e, flush=True)
             time.sleep(3)
+        write_state('timeout', account=args.account, account_name=name)
         print('等待扫码超时', flush=True)
     finally:
         if drv:
