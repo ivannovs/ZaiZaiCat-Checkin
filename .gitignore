@@ -219,3 +219,6 @@ config/*.json.tmp
 logs/
 __pycache__/
 *.pyc
+
+# 无头浏览器登录态（含 Cookie，禁止提交）
+chrome_profile/
