@@ -88,6 +88,11 @@ def main():
     except Exception:
         gh_mobile = {}
 
+    try:
+        cf_usage = json.loads((BASE / "logs" / "cloudflare_usage.json").read_text(encoding="utf-8"))
+    except Exception:
+        cf_usage = {}
+
     renew = {}
     try:
         renew = json.loads(RENEW_STATE.read_text(encoding='utf-8'))
@@ -395,6 +400,48 @@ def main():
     else:
         renew_banner = ""
 
+    # ---- Cloudflare Workers AI 余量与模型 ----
+    cf_models = [
+        ("cf-gemma-4-26b", "@cf/google/gemma-4-26b-a4b-it", "免费", "9,091 / 27,273", "256K 上下文，综合均衡"),
+        ("cf-qwen3.8-27b", "@cf/qwen/qwen3.8-27b", "免费", "实测约 6.9/次", "中文/推理强，262K 上下文"),
+        ("cf-qwen2.5-coder-32b", "@cf/qwen/qwen2.5-coder-32b-instruct", "免费", "—", "代码专用 32B"),
+        ("cf-llama-3.3-70b", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "免费", "26,668 / 204,805", "70B 大模型，耗neurons高"),
+        ("cf-llama-4-scout", "@cf/meta/llama-4-scout-17b-16e-instruct", "免费", "—", "多模态 17B MoE"),
+        ("cf-glm-4.7-flash", "@cf/zai-org/glm-4.7-flash", "免费", "—", "GLM 快速版"),
+        ("cf-gpt-oss-120b", "@cf/openai/gpt-oss-120b", "免费", "—", "开源 120B"),
+        ("cf-mistral-small-3.1", "@cf/mistralai/mistral-small-3.1-24b-instruct", "免费", "31,876 / 50,488", "欧洲开源 24B"),
+        ("@cf/meta/llama-3.2-1b-instruct", "Llama 3.2 1B", "免费", "2,457 / 18,252", "超轻量，最省额度"),
+        ("@cf/meta/llama-3.1-8b-instruct-fp8-fast", "Llama 3.1 8B Fast", "免费", "4,119 / 34,868", "轻量快速"),
+        ("@cf/deepseek-ai/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash", "需付费档", "27,273 / 109,091", "前沿模型需 Workers Paid"),
+        ("anthropic/claude-sonnet-4.5 等", "Claude/GPT/Gemini 系", "需付费档", "按官方价", "272 款目录中含付费模型"),
+    ]
+    cf_used = float(cf_usage.get('neurons') or 0)
+    cf_daily = float(cf_usage.get('daily') or 10000)
+    cf_remain = max(0.0, cf_daily - cf_used)
+    cf_pct = min(100.0, cf_used / cf_daily * 100) if cf_daily else 0
+    cf_rows = "".join(
+        f"<tr><td class='mono'>{esc(mid)}</td><td>{esc(desc)}</td>"
+        f"<td>{badge_ok('免费') if tier == '免费' else badge_warn(tier)}</td>"
+        f"<td class='mono'>{esc(price)}</td><td>{esc(note)}</td></tr>"
+        for mid, _, tier, price, note in [(a, b, c, d, e) for (a, b, c, d, e) in cf_models]
+        for desc in [next((x[1] for x in cf_models if x[0] == mid), '')]
+    )
+    cf_section = f"""<section><h2>Cloudflare Workers AI · 额度与模型</h2>
+<p style="margin:0 0 10px">免费档每天 <b>10,000 Neurons</b>（UTC 00:00 / 北京时间 08:00 重置，无需签到、无需绑卡）；
+用完返回 429 / 4006，等到次日重置即可，<b>不强制充值</b>；若需继续用可升级 Workers Paid（超出部分 $0.011 / 1,000 Neurons）。</p>
+<div style="background:#eef2f7;border-radius:8px;padding:10px 14px;margin-bottom:12px">
+<b>今日已用 {cf_used:.1f} / {cf_daily:.0f} Neurons</b> ｜ 剩余 <b>{cf_remain:.1f}</b>（{100-cf_pct:.1f}%）｜
+调用 {cf_usage.get('calls', 0)} 次 ｜ 更新 {esc(str(cf_usage.get('updated_at') or '—'))}
+<div style="height:9px;background:#dbe3ee;border-radius:5px;margin-top:8px">
+<div style="height:9px;width:{cf_pct:.1f}%;background:{'#dc2626' if cf_pct>85 else '#0f9d58'};border-radius:5px"></div></div>
+<small>统计自本机 WorkBuddy/WorkBuddy Code 经 18766 转发的调用；直连 Cloudflare 的用量需授权 Analytics: Read 后才能计入。</small>
+</div>
+<table><thead><tr><th>模型 ID / 客户端名</th><th>说明</th><th>档位</th><th>Neurons/百万 token（输入/输出）</th><th>备注</th></tr></thead>
+<tbody>{cf_rows}</tbody></table>
+<p style="margin:10px 0 0"><small>客户端（WorkBuddy / WorkBuddy Code）已配置 8 个 <code>cf-</code> 前缀模型，走本地 127.0.0.1:18766 转发；完整目录共 272 款（104 款文本生成），前沿模型需 Workers Paid 或 AI Gateway 预付费。</small></p>
+</section>
+"""
+
     detail_sections = f"""<section><h2>Agent Router 账号</h2>
 <table><thead><tr><th>账号</th><th>今日状态</th><th>余额</th><th>最近运行</th><th>说明</th></tr></thead>
 <tbody>{''.join(ar_rows) or '<tr><td colspan="5">暂无账号</td></tr>'}</tbody></table></section>
@@ -459,6 +506,7 @@ footer{{color:var(--muted);font-size:12px;margin-top:16px}}
 </div>
 {renew_banner}
 {gh_banner}
+{cf_section}
 <section><h2>WorkBuddy 账号</h2>
 <table><thead><tr><th>账号</th><th>域</th><th>今日状态</th><th>连签天数</th><th>每日积分</th><th>access 到期</th><th>refresh 到期</th><th>说明</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="8">暂无账号</td></tr>'}</tbody></table></section>
