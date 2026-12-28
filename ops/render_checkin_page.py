@@ -403,7 +403,7 @@ footer{{color:var(--muted);font-size:12px;margin-top:16px}}
 <section><h2>其他签到任务（最近运行）</h2>
 <table><thead><tr><th>任务</th><th>最近运行</th><th>距今</th><th>结果摘要</th></tr></thead>
 <tbody>{''.join(hb_rows)}</tbody></table></section>
-<footer>令牌守卫：每天 20:30 探活 WorkBuddy 各账号，并在 access 到期前 3 天通过企业微信预警，同时刷新本页。<br>
+<footer>每 10 分钟自动巡检一次：检查 3 个 WorkBuddy 账号登录态并滑动续期，同时刷新本页与 GitHub Pages。<br>令牌守卫：每天 20:30 探活各账号并在 access 到期前 3 天推企业微信预警。<br>
 仅展示运行状态，不含任何令牌或凭据；每次签到与令牌守卫执行后自动刷新。</footer>
 </div></body></html>
 """
