@@ -30,6 +30,7 @@ HEARTBEATS = [
     ("Agent Router", BASE / "logs" / "agentrouter.log"),
     ("Trae CN", BASE / "logs" / "trae_checkin.log"),
     ("WPS", BASE / "logs" / "wps_checkin.log"),
+    ("WPS 灵犀", BASE / "logs" / "wpslingxi.log"),
     ("令牌守卫", BASE / "logs" / "workbuddy_token_guard.log"),
     ("v2rayN 夜间优选", BASE / "logs" / "v2rayn_best_node.log"),
     ("v2rayN 交易日历启停", BASE / "logs" / "v2rayn_session_switch.log"),
@@ -322,6 +323,12 @@ def main():
         )
 
     # ---- WPS 详情 ----
+    lingxi_lines = mod_lines(BASE / 'logs' / 'wpslingxi.log')
+    lingxi_by_name = {}
+    for l in lingxi_lines:
+        m = re.match(r'\s*[✅❌]\s*(\S+)\s*·\s*(.*)', l)
+        if m:
+            lingxi_by_name[m.group(1)] = (l, m.group(2))
     wps_lines = mod_lines(BASE / 'logs' / 'wps_checkin.log')
     wps_rows = []
     for acc in cfg.get('wps', {}).get('accounts', []):
@@ -345,12 +352,22 @@ def main():
             parts.append(mask_text(l.split('→', 1)[-1].strip() if '→' in l else l.split('|', 2)[-1].strip()))
         note = '；'.join(parts)[:160] or '今日暂无运行记录'
         t = mod_mtime(BASE / 'logs' / 'wps_checkin.log')
+        lx_hit = lingxi_by_name.get(name)
+        if lx_hit:
+            lx_line, lx_detail = lx_hit
+            lx_ok = '✅' in lx_line
+            lx_badge = badge_ok('灵犀已签') if lx_ok else badge_bad('灵犀失败')
+            cr = re.search(r'credit=(\d+)', lx_detail)
+            lx_txt = ('智点 +' + cr.group(1)) if cr else ''
+        else:
+            lx_badge = badge_warn('灵犀无记录')
+            lx_txt = ''
         wps_rows.append(
             f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
             f"<td class='mono'>{esc(mask_middle(uid) if args.mask and uid != '—' else uid)}</td>"
-            f"<td>{sign_badge}</td><td>{dc_badge}</td>"
+            f"<td>{sign_badge}</td><td>{dc_badge}</td><td>{lx_badge}</td>"
             f"<td class='num'>{esc(pt.group(1) + ' pt' if pt else '—')}</td>"
-            f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
+            f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}{('｜' + esc(lx_txt)) if lx_txt else ''}</td></tr>"
         )
 
     gh_mobile_pending = gh_mobile.get('status') == 'waiting_confirm' and gh_mobile.get('digits')
@@ -385,8 +402,8 @@ def main():
 <table><thead><tr><th>账号</th><th>模式</th><th>今日状态</th><th>最近运行</th><th>说明</th></tr></thead>
 <tbody>{''.join(trae_rows) or '<tr><td colspan="5">暂无账号</td></tr>'}</tbody></table></section>
 <section><h2>WPS 账号</h2>
-<table><thead><tr><th>账号</th><th>UID</th><th>任务中心</th><th>天天领福利</th><th>积分</th><th>最近运行</th><th>说明</th></tr></thead>
-<tbody>{''.join(wps_rows) or '<tr><td colspan="7">暂无账号</td></tr>'}</tbody></table></section>
+<table><thead><tr><th>账号</th><th>UID</th><th>任务中心</th><th>天天领福利</th><th>灵犀</th><th>积分</th><th>最近运行</th><th>说明</th></tr></thead>
+<tbody>{''.join(wps_rows) or '<tr><td colspan="8">暂无账号</td></tr>'}</tbody></table></section>
 """
 
     earliest_str = fmt(earliest_exp, False) if earliest_exp else "未知"
