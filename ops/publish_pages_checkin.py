@@ -39,13 +39,19 @@ def main():
     if c.returncode != 0:
         return 1
 
-    p = run(["git", "push", "origin", "main"])
-    print(p.stdout.strip() or p.stderr.strip())
-    if p.returncode != 0:
-        print("push failed (v2rayN may be stopped during trading hours)")
-        return 1
-    print("pages checkin.html published")
-    return 0
+    # 盘中优先直连 GitHub（已实测可达）；失败再走夜间 v2rayN 10808 代理
+    attempts = [
+        ("direct", ["git", "-c", "http.proxy=", "-c", "https.proxy=", "push", "origin", "main"]),
+        ("proxy",  ["git", "-c", "http.proxy=socks5h://127.0.0.1:10808", "push", "origin", "main"]),
+    ]
+    for label, cmd in attempts:
+        p = run(cmd)
+        print(f"push[{label}] rc={p.returncode}", (p.stdout.strip() or p.stderr.strip())[:300])
+        if p.returncode == 0:
+            print("pages checkin.html published")
+            return 0
+    print("push failed both direct and proxy; will retry after market close")
+    return 1
 
 
 if __name__ == "__main__":

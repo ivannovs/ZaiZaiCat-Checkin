@@ -12,6 +12,7 @@ import html
 import json
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -25,10 +26,12 @@ TZ = datetime.timezone(datetime.timedelta(hours=8))
 
 HEARTBEATS = [
     ("WorkBuddy 签到", BASE / "logs" / "checkin.log"),
-    ("令牌守卫", BASE / "logs" / "workbuddy_token_guard.log"),
     ("Agent Router", BASE / "logs" / "agentrouter.log"),
     ("Trae CN", BASE / "logs" / "trae_checkin.log"),
     ("WPS", BASE / "logs" / "wps_checkin.log"),
+    ("令牌守卫", BASE / "logs" / "workbuddy_token_guard.log"),
+    ("v2rayN 夜间优选", BASE / "logs" / "v2rayn_best_node.log"),
+    ("v2rayN 交易日历启停", BASE / "logs" / "v2rayn_session_switch.log"),
 ]
 
 
@@ -123,6 +126,66 @@ def main():
             "</tr>"
         )
 
+    known_names = [a.get("account_name") or "" for a in accounts] + ["小1万"]
+
+    def clean_summary(text):
+        text = re.sub(r'https?://\S+', '', text)
+        text = re.sub(r'\s+', ' ', text).strip()
+        if args.mask:
+            for n in known_names:
+                if n:
+                    text = text.replace(n, mask_middle(n))
+        return text[:150]
+
+    def summarize(label, path):
+        """从日志尾部提取最近一条结果摘要与状态等级"""
+        if not path.exists():
+            return "warn", "暂无日志"
+        try:
+            lines = path.read_text(encoding='utf-8', errors='replace').splitlines()[-80:]
+        except Exception:
+            return "warn", "日志读取失败"
+        text = "\n".join(lines)
+        if label == "WorkBuddy 签到":
+            m = list(re.finditer(r'签到成功: (\d+)', text))
+            d = list(re.finditer(r'今日已签: (\d+)', text))
+            f = list(re.finditer(r'签到失败: (\d+)', text))
+            if m:
+                ok_n, done_n, fail_n = m[-1].group(1), d[-1].group(1) if d else '?', f[-1].group(1) if f else '?'
+                cls = "bad" if fail_n not in ('?', '0') else "ok"
+                return cls, f"签到成功 {ok_n} / 今日已签 {done_n} / 失败 {fail_n}"
+        if label == "Agent Router":
+            hits = [l for l in lines if ('✅' in l or '❌' in l or '余额' in l) and '推送' not in l]
+            if hits:
+                l = hits[-1]
+                return ("bad" if '❌' in l or '失败' in l else "ok"), clean_summary(l.split(' - ', 2)[-1] if l.count(' - ') >= 2 else l)
+        if label == "Trae CN":
+            m = list(re.finditer(r'签到成功: (\d+)', text))
+            d = list(re.finditer(r'今日已签: (\d+)', text))
+            f = list(re.finditer(r'签到失败: (\d+)', text))
+            if m:
+                fail_n = f[-1].group(1) if f else '?'
+                return ("bad" if fail_n not in ('?', '0') else "ok"), f"签到成功 {m[-1].group(1)} / 今日已签 {d[-1].group(1) if d else '?'} / 失败 {fail_n}"
+        if label == "WPS":
+            hits = [l for l in lines if '签到成功' in l or '失败' in l or '任务中心' in l]
+            if hits:
+                l = hits[-1]
+                return ("bad" if '失败' in l else "ok"), clean_summary(l.split('|', 2)[-1].strip())
+        if label == "令牌守卫":
+            if 'alert sent' in text:
+                return "warn", "探活或到期预警已推送，请检查账号"
+            if 'all tokens healthy' in text:
+                return "ok", "全部令牌探活正常，无到期预警"
+        if label == "v2rayN 夜间优选":
+            hits = [l for l in lines if '可用节点=' in l or '切换并重启完成' in l]
+            if hits:
+                return "ok", clean_summary(hits[-1])
+        if label == "v2rayN 交易日历启停":
+            hits = [l for l in lines if 'action=' in l or '->' in l]
+            if hits:
+                return "ok", clean_summary(hits[-1])
+        return "ok", "运行正常"
+
     hb_rows = []
     for label, path in HEARTBEATS:
         if path.exists():
@@ -130,12 +193,132 @@ def main():
             age_h = (now - mtime).total_seconds() / 3600
             age = f"{age_h:.1f} 小时前" if age_h < 48 else f"{age_h/24:.1f} 天前"
             fresh = "ok" if age_h <= 26 else "warn"
+            s_cls, summary = summarize(label, path)
             hb_rows.append(
                 f"<tr><td>{esc(label)}</td><td class='mono'>{fmt(mtime)}</td>"
-                f"<td class='{fresh}'>{age}</td></tr>"
+                f"<td class='{fresh}'>{age}</td><td class='{s_cls}'>{esc(summary)}</td></tr>"
             )
         else:
-            hb_rows.append(f"<tr><td>{esc(label)}</td><td class='mono'>—</td><td class='warn'>暂无日志</td></tr>")
+            hb_rows.append(f"<tr><td>{esc(label)}</td><td class='mono'>—</td><td class='warn'>暂无日志</td><td class='warn'>未运行</td></tr>")
+
+    def mask_text(text):
+        text = re.sub(r'https?://\S+', '', text)
+        text = re.sub(r'\s+', ' ', text).strip()
+        if args.mask:
+            for n in all_names:
+                if n:
+                    text = text.replace(n, mask_middle(n))
+            text = re.sub(r'#(\d+)', lambda m: '#' + mask_middle(m.group(1)), text)
+        return text[:140]
+
+    def mod_lines(path):
+        try:
+            return path.read_text(encoding='utf-8', errors='replace').splitlines()[-200:]
+        except Exception:
+            return []
+
+    all_names = list(known_names)
+    for mod in ('agentrouter', 'trae', 'wps'):
+        for a in cfg.get(mod, {}).get('accounts', []):
+            n = a.get('account_name') or ''
+            if n and n not in all_names:
+                all_names.append(n)
+
+    def mod_mtime(path):
+        return datetime.datetime.fromtimestamp(path.stat().st_mtime, TZ) if path.exists() else None
+
+    def badge_ok(txt='成功'):
+        return f'<span class="badge ok">{esc(txt)}</span>'
+
+    def badge_bad(txt='失败'):
+        return f'<span class="badge bad">{esc(txt)}</span>'
+
+    def badge_warn(txt='待签'):
+        return f'<span class="badge warn">{esc(txt)}</span>'
+
+    # ---- Agent Router 详情 ----
+    ar_lines = mod_lines(BASE / 'logs' / 'agentrouter.log')
+    ar_rows = []
+    for acc in cfg.get('agentrouter', {}).get('accounts', []):
+        name = acc.get('account_name') or '未命名'
+        hits = [l for l in ar_lines if name in l and ('✅' in l or '❌' in l) and '推送' not in l]
+        hit = hits[-1] if hits else ''
+        bal = re.search(r'余额\s*\$([\d.]+)', hit)
+        ok = ('✅' in hit or '已签到' in hit)
+        badge = badge_ok('已签到') if ok else (badge_bad('失败') if hit else badge_warn('无记录'))
+        note = mask_text(hit.split(' - ', 2)[-1] if hit else '今日暂无运行记录')
+        bal_s = f'${bal.group(1)}' if bal else '—'
+        t = mod_mtime(BASE / 'logs' / 'agentrouter.log')
+        ar_rows.append(
+            f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
+            f"<td>{badge}</td><td class='num'>{esc(bal_s)}</td>"
+            f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
+        )
+
+    # ---- Trae CN 详情 ----
+    trae_lines = mod_lines(BASE / 'logs' / 'trae_checkin.log')
+    trae_rows = []
+    for acc in cfg.get('trae', {}).get('accounts', []):
+        name = acc.get('account_name') or '未命名'
+        details = [l for l in trae_lines if '详细结果:' in l]
+        hits = [l for l in trae_lines if name in l and ('✅ 成功' in l or '❌ 失败' in l)]
+        hit = hits[-1] if hits else ''
+        retries = [l for l in trae_lines if name in l and '换随机设备重试' in l]
+        retry_n = re.search(r'\((\d+)/(\d+)\)', retries[-1]) if retries else None
+        ok = '✅ 成功' in hit
+        badge = badge_ok('签到成功') if ok else (badge_bad('失败') if hit else badge_warn('无记录'))
+        note = mask_text(hit.split(' - ', 2)[-1].replace('INFO - ', '') if hit else '今日暂无运行记录')
+        if retry_n:
+            note = f"风控重试 {retry_n.group(1)}/{retry_n.group(2)} 次；" + note
+        t = mod_mtime(BASE / 'logs' / 'trae_checkin.log')
+        trae_rows.append(
+            f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
+            f"<td class='mono'>网页会话</td><td>{badge}</td>"
+            f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
+        )
+
+    # ---- WPS 详情 ----
+    wps_lines = mod_lines(BASE / 'logs' / 'wps_checkin.log')
+    wps_rows = []
+    for acc in cfg.get('wps', {}).get('accounts', []):
+        name = acc.get('account_name') or '未命名'
+        uid = str(acc.get('user_id') or '—')
+        # 取该账号最近一段日志
+        idx = max([i for i, l in enumerate(wps_lines) if name in l and '账号：' in l] or [-1])
+        block = wps_lines[idx: idx + 60] if idx >= 0 else []
+        sign = [l for l in block if '🔐 签到' in l]
+        pts = [l for l in block if '💎 积分' in l]
+        checkin = [l for l in block if '📅 打卡签到' in l]
+        trial = [l for l in block if '🎁 会员试用' in l]
+        lottery = [l for l in block if '🎰 天天抽奖' in l]
+        sign_ok = bool(sign and '✅' in sign[-1])
+        sign_badge = badge_ok('签到成功') if sign_ok else (badge_bad('失败') if sign else badge_warn('无记录'))
+        dc_ok = bool(checkin and '✅' in checkin[-1])
+        dc_badge = badge_ok('打卡成功') if dc_ok else (badge_bad('失败') if checkin else badge_warn('无记录'))
+        pt = re.search(r'(\d+)\s*pt', pts[-1]) if pts else None
+        parts = []
+        for l in (checkin[-1:] + trial[-1:] + lottery[-1:]):
+            parts.append(mask_text(l.split('→', 1)[-1].strip() if '→' in l else l.split('|', 2)[-1].strip()))
+        note = '；'.join(parts)[:160] or '今日暂无运行记录'
+        t = mod_mtime(BASE / 'logs' / 'wps_checkin.log')
+        wps_rows.append(
+            f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
+            f"<td class='mono'>{esc(mask_middle(uid) if args.mask and uid != '—' else uid)}</td>"
+            f"<td>{sign_badge}</td><td>{dc_badge}</td>"
+            f"<td class='num'>{esc(pt.group(1) + ' pt' if pt else '—')}</td>"
+            f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
+        )
+
+    detail_sections = f"""<section><h2>Agent Router 账号</h2>
+<table><thead><tr><th>账号</th><th>今日状态</th><th>余额</th><th>最近运行</th><th>说明</th></tr></thead>
+<tbody>{''.join(ar_rows) or '<tr><td colspan="5">暂无账号</td></tr>'}</tbody></table></section>
+<section><h2>Trae CN 账号</h2>
+<table><thead><tr><th>账号</th><th>模式</th><th>今日状态</th><th>最近运行</th><th>说明</th></tr></thead>
+<tbody>{''.join(trae_rows) or '<tr><td colspan="5">暂无账号</td></tr>'}</tbody></table></section>
+<section><h2>WPS 账号</h2>
+<table><thead><tr><th>账号</th><th>UID</th><th>任务中心</th><th>天天领福利</th><th>积分</th><th>最近运行</th><th>说明</th></tr></thead>
+<tbody>{''.join(wps_rows) or '<tr><td colspan="7">暂无账号</td></tr>'}</tbody></table></section>
+"""
 
     earliest_str = fmt(earliest_exp, False) if earliest_exp else "未知"
     earliest_days = (earliest_exp - now).total_seconds() / 86400 if earliest_exp else 0
@@ -188,10 +371,12 @@ footer{{color:var(--muted);font-size:12px;margin-top:16px}}
 <section><h2>WorkBuddy 账号</h2>
 <table><thead><tr><th>账号</th><th>域</th><th>今日状态</th><th>连签天数</th><th>每日积分</th><th>access 到期</th><th>refresh 到期</th><th>说明</th></tr></thead>
 <tbody>{''.join(rows) or '<tr><td colspan="8">暂无账号</td></tr>'}</tbody></table></section>
-<section><h2>任务心跳（最近运行）</h2>
-<table><thead><tr><th>任务</th><th>最近运行</th><th>距今</th></tr></thead>
+{detail_sections}
+<section><h2>其他签到任务（最近运行）</h2>
+<table><thead><tr><th>任务</th><th>最近运行</th><th>距今</th><th>结果摘要</th></tr></thead>
 <tbody>{''.join(hb_rows)}</tbody></table></section>
-<footer>仅展示运行状态，不含任何令牌或凭据；每次签到与令牌守卫执行后自动刷新。</footer>
+<footer>令牌守卫：每天 20:30 探活 WorkBuddy 各账号，并在 access 到期前 3 天通过企业微信预警，同时刷新本页。<br>
+仅展示运行状态，不含任何令牌或凭据；每次签到与令牌守卫执行后自动刷新。</footer>
 </div></body></html>
 """
     out_file.parent.mkdir(parents=True, exist_ok=True)

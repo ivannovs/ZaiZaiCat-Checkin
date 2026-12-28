@@ -19,6 +19,7 @@ Author: Assistant
 Date: 2026-08-03
 """
 
+import datetime
 import json
 import logging
 import os
@@ -385,6 +386,20 @@ def main():
                     indices.append(int(part))
         tasks = WorkBuddyTasks(account_indices=indices)
         tasks.run()
+        # 将本次结果摘要追加到 checkin.log，供状态页「其他签到任务」展示
+        try:
+            rs = tasks.account_results
+            total = len(rs)
+            success = sum(1 for r in rs if r['success'])
+            already = sum(1 for r in rs if r.get('already_checked'))
+            failed = total - success
+            ts = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            with open('/root/workbuddy_checkin/logs/checkin.log', 'a', encoding='utf-8') as _cf:
+                _cf.write(f"{ts} - __main__ - INFO - 签到成功: {success - already}\n")
+                _cf.write(f"{ts} - __main__ - INFO - 今日已签: {already}\n")
+                _cf.write(f"{ts} - __main__ - INFO - 签到失败: {failed}\n")
+        except Exception:
+            pass
         # 签到完成后顺手刷新 190 自托管状态页（失败不影响签到结果）
         try:
             subprocess.run(
