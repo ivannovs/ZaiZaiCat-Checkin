@@ -68,6 +68,8 @@ class WorkBuddyAPI:
         '/v2/billing/meter/checkin-status',
     ]
     DAILY_CHECKIN_PATH = '/v2/billing/meter/daily-checkin'
+    # 账户可用积分余额（个人中心「套餐与积分」，注意此路径无 /v2 前缀）
+    CREDIT_SUMMARY_PATH = '/billing/meter/get-user-resource-summary'
 
     def __init__(
         self,
@@ -361,5 +363,32 @@ class WorkBuddyAPI:
             'is_streak_day': _pick_bool(data, 'is_streak_day', 'isStreakDay', False),
             'next_checkin_in': _pick_int(data, 'next_checkin_in', 'nextCheckinIn'),
             'reward': data.get('reward'),
+            'raw': data,
+        }
+
+    def get_credit_balance(self) -> Dict[str, Any]:
+        """查询账户当前可用积分余额（个人中心「套餐与积分」-> 剩余可用积分）
+
+        Returns:
+            Dict[str, Any]: success / total_credits / plan / groups，失败时含 error
+        """
+        result = self._post_with_retry(self.CREDIT_SUMMARY_PATH)
+        if not result['success']:
+            return {'success': False, 'error': result.get('error', '查询积分余额失败')}
+
+        data = result['data'] if isinstance(result.get('data'), dict) else {}
+        raw = data.get('TotalCredits', data.get('total_credits'))
+        try:
+            total = float(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            total = None
+        if total is None:
+            return {'success': False, 'error': '余额响应缺少 TotalCredits 字段'}
+
+        return {
+            'success': True,
+            'total_credits': total,
+            'plan': data.get('SubscriptionPackageName') or '',
+            'groups': data.get('CreditGroups') or [],
             'raw': data,
         }

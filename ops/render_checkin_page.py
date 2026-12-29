@@ -122,6 +122,11 @@ def main():
             domain=domain,
         )
         st = api.get_checkin_status()
+        bal = api.get_credit_balance()
+        if bal.get("success"):
+            pts_text = f"{bal['total_credits']:,.2f}".rstrip('0').rstrip('.') + ' <small>pt</small>'
+        else:
+            pts_text = '—'
         if st.get("success") and st.get("today_checked_in"):
             checked += 1
             badge = '<span class="badge ok">今日已签</span>'
@@ -146,6 +151,7 @@ def main():
             f"<td>{badge}</td>"
             f"<td class='num'>{streak}</td>"
             f"<td class='num'>{credit}</td>"
+            f"<td class='num'>{pts_text}</td>"
             f"<td class='{exp_cls}'>{exp_text}</td>"
             f"<td class='mono'>{fmt(r_exp, False) if r_exp else '未知'}</td>"
             f"<td>{esc(note)}</td>"
@@ -508,8 +514,8 @@ footer{{color:var(--muted);font-size:12px;margin-top:16px}}
 {gh_banner}
 {cf_section}
 <section><h2>WorkBuddy 账号</h2>
-<table><thead><tr><th>账号</th><th>域</th><th>今日状态</th><th>连签天数</th><th>每日积分</th><th>access 到期</th><th>refresh 到期</th><th>说明</th></tr></thead>
-<tbody>{''.join(rows) or '<tr><td colspan="8">暂无账号</td></tr>'}</tbody></table></section>
+<table><thead><tr><th>账号</th><th>域</th><th>今日状态</th><th>连签天数</th><th>每日积分</th><th>当前积分</th><th>access 到期</th><th>refresh 到期</th><th>说明</th></tr></thead>
+<tbody>{''.join(rows) or '<tr><td colspan="9">暂无账号</td></tr>'}</tbody></table></section>
 {detail_sections}
 <section><h2>其他签到任务（最近运行）</h2>
 <table><thead><tr><th>任务</th><th>最近运行</th><th>距今</th><th>结果摘要</th></tr></thead>
