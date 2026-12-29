@@ -10,7 +10,11 @@ BASE = Path('/root/workbuddy_checkin')
 
 
 def run(args, timeout=40):
-    return subprocess.run(args, cwd=str(BASE), capture_output=True, text=True, timeout=timeout)
+    try:
+        return subprocess.run(args, cwd=str(BASE), capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # 直连 GitHub 有时会挂住；转为失败返回，让调用方继续走代理回退
+        return subprocess.CompletedProcess(args, 124, '', f'timeout after {timeout}s')
 
 
 def main():
