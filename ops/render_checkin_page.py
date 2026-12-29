@@ -19,6 +19,11 @@ from pathlib import Path
 BASE = Path("/root/workbuddy_checkin")
 sys.path.insert(0, str(BASE))
 from script.workbuddy.api import WorkBuddyAPI
+from script.trae.api import (
+    TraeWebAPI, login_refresh, DEFAULT_USER_AGENT as TRAE_UA,
+    _get_session as trae_session,
+)
+from script.wps.api import WPSAPI
 
 TOKEN_FILE = BASE / "config" / "token.json"
 OUT_FILE = Path("/usr/share/nginx/html/checkin.html")
@@ -56,6 +61,70 @@ def fmt(dt, with_time=True):
 
 def esc(s):
     return html.escape(str(s), quote=True)
+
+
+def fmt_points(val):
+    if val is None:
+        return '—'
+    return f"{val:,.2f}".rstrip('0').rstrip('.') + ' <small>pt</small>'
+
+
+def trae_credit_balance(acc):
+    """查询 Trae CN 当前可用积分余额（失败返回 None，不编造数值）"""
+    try:
+        sessionid = str(acc.get('sessionid') or '').strip()
+        if sessionid:
+            lr = login_refresh(sessionid)
+            if not lr['success']:
+                return None
+            session = lr['session']
+        else:
+            session = str(acc.get('session') or '').strip()
+        if session:
+            web = TraeWebAPI(session)
+            if not web._fetch_jwt()['success']:
+                return None
+            jwt = web._jwt
+        else:
+            jwt = str(acc.get('access_token') or '').strip()
+        if not jwt:
+            return None
+        headers = {
+            'Authorization': f'Cloud-IDE-JWT {jwt}',
+            'Content-Type': 'application/json',
+            'User-Agent': TRAE_UA,
+            'Accept': 'application/json, text/plain, */*',
+        }
+        r = trae_session().post(
+            'https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage',
+            headers=headers, json={'require_usage': True, 'req_source': 1}, timeout=20,
+        )
+        if r.status_code != 200:
+            return None
+        body = r.json()
+        val = body.get('total_balance')
+        if val is None:
+            us = body.get('usage_summary') or {}
+            if 'total_amount' in us and 'consumed_amount' in us:
+                val = float(us['total_amount']) - float(us['consumed_amount'])
+        return float(val) if val is not None else None
+    except Exception:
+        return None
+
+
+def wps_credit_balance(acc):
+    """查询 WPS 当前积分余额（失败返回 None）"""
+    try:
+        cookies = str(acc.get('cookies') or '').strip()
+        if not cookies:
+            return None
+        info = WPSAPI(cookies, acc.get('user_agent')).get_user_info()
+        if not info.get('success'):
+            return None
+        val = info.get('points')
+        return float(val) if val is not None else None
+    except Exception:
+        return None
 
 
 def mask_middle(s):
@@ -123,10 +192,7 @@ def main():
         )
         st = api.get_checkin_status()
         bal = api.get_credit_balance()
-        if bal.get("success"):
-            pts_text = f"{bal['total_credits']:,.2f}".rstrip('0').rstrip('.') + ' <small>pt</small>'
-        else:
-            pts_text = '—'
+        pts_text = fmt_points(bal.get('total_credits') if bal.get('success') else None)
         if st.get("success") and st.get("today_checked_in"):
             checked += 1
             badge = '<span class="badge ok">今日已签</span>'
@@ -327,9 +393,10 @@ def main():
         if retry_n:
             note = f"风控重试 {retry_n.group(1)}/{retry_n.group(2)} 次；" + note
         t = mod_mtime(BASE / 'logs' / 'trae_checkin.log')
+        trae_pts = fmt_points(trae_credit_balance(acc))
         trae_rows.append(
             f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
-            f"<td class='mono'>网页会话</td><td>{badge}</td>"
+            f"<td class='mono'>网页会话</td><td>{badge}</td><td class='num'>{trae_pts}</td>"
             f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}</td></tr>"
         )
 
@@ -373,11 +440,13 @@ def main():
         else:
             lx_badge = badge_warn('灵犀无记录')
             lx_txt = ''
+        wps_live = wps_credit_balance(acc)
+        wps_pts = fmt_points(wps_live) if wps_live is not None else esc(pt.group(1) + ' pt' if pt else '—')
         wps_rows.append(
             f"<tr><td class='name'>{esc(mask_middle(name) if args.mask else name)}</td>"
             f"<td class='mono'>{esc(mask_middle(uid) if args.mask and uid != '—' else uid)}</td>"
             f"<td>{sign_badge}</td><td>{dc_badge}</td><td>{lx_badge}</td>"
-            f"<td class='num'>{esc(pt.group(1) + ' pt' if pt else '—')}</td>"
+            f"<td class='num'>{wps_pts}</td>"
             f"<td class='mono'>{fmt(t)}</td><td>{esc(note)}{('｜' + esc(lx_txt)) if lx_txt else ''}</td></tr>"
         )
 
@@ -452,10 +521,10 @@ def main():
 <table><thead><tr><th>账号</th><th>今日状态</th><th>余额</th><th>最近运行</th><th>说明</th></tr></thead>
 <tbody>{''.join(ar_rows) or '<tr><td colspan="5">暂无账号</td></tr>'}</tbody></table></section>
 <section><h2>Trae CN 账号</h2>
-<table><thead><tr><th>账号</th><th>模式</th><th>今日状态</th><th>最近运行</th><th>说明</th></tr></thead>
-<tbody>{''.join(trae_rows) or '<tr><td colspan="5">暂无账号</td></tr>'}</tbody></table></section>
+<table><thead><tr><th>账号</th><th>模式</th><th>今日状态</th><th>当前积分</th><th>最近运行</th><th>说明</th></tr></thead>
+<tbody>{''.join(trae_rows) or '<tr><td colspan="6">暂无账号</td></tr>'}</tbody></table></section>
 <section><h2>WPS 账号</h2>
-<table><thead><tr><th>账号</th><th>UID</th><th>任务中心</th><th>天天领福利</th><th>灵犀</th><th>积分</th><th>最近运行</th><th>说明</th></tr></thead>
+<table><thead><tr><th>账号</th><th>UID</th><th>任务中心</th><th>天天领福利</th><th>灵犀</th><th>当前积分</th><th>最近运行</th><th>说明</th></tr></thead>
 <tbody>{''.join(wps_rows) or '<tr><td colspan="8">暂无账号</td></tr>'}</tbody></table></section>
 """
 
