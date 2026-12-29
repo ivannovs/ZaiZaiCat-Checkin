@@ -88,10 +88,15 @@ def main():
     if not m:
         write_state(status='failed', digits='', reason='login page parse failed')
         return 1
-    r = s.post('https://github.com/session',
-               data={'authenticity_token': H.unescape(m.group(1)), 'login': user,
-                     'password': pw, 'commit': 'Sign in', 'return_to': 'https://github.com/'},
-               headers={'Referer': 'https://github.com/login'}, timeout=25)
+    payload = {'authenticity_token': H.unescape(m.group(1)), 'login': user,
+               'password': pw, 'commit': 'Sign in', 'return_to': 'https://github.com/'}
+    try:
+        r = s.post('https://github.com/session', data=payload,
+                   headers={'Referer': 'https://github.com/login'}, timeout=25)
+    except Exception:
+        s.proxies.update({'http': PROXY, 'https': PROXY})
+        r = s.post('https://github.com/session', data=payload,
+                   headers={'Referer': 'https://github.com/login'}, timeout=25)
     if 'verified-device' not in r.url:
         if finish(s):
             return 0
