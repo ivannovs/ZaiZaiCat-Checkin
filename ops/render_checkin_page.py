@@ -490,6 +490,9 @@ def main():
         ("@cf/deepseek-ai/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash", "需付费档", "27,273 / 109,091", "前沿模型需 Workers Paid"),
         ("anthropic/claude-sonnet-4.5 等", "Claude/GPT/Gemini 系", "需付费档", "按官方价", "272 款目录中含付费模型"),
     ]
+    cf_account_file = BASE / 'config' / 'cloudflare_account.txt'
+    cf_account_id = cf_account_file.read_text(encoding='utf-8').strip() if cf_account_file.exists() else '未知'
+    cf_account_name = "Syg0168@gmail.com's Account（Syg0168@gmail.com）"
     cf_used = float(cf_usage.get('neurons') or 0)
     cf_daily = float(cf_usage.get('daily') or 10000)
     cf_remain = max(0.0, cf_daily - cf_used)
@@ -509,7 +512,7 @@ def main():
 调用 {cf_usage.get('calls', 0)} 次 ｜ 更新 {esc(str(cf_usage.get('updated_at') or '—'))}
 <div style="height:9px;background:#dbe3ee;border-radius:5px;margin-top:8px">
 <div style="height:9px;width:{cf_pct:.1f}%;background:{'#dc2626' if cf_pct>85 else '#0f9d58'};border-radius:5px"></div></div>
-<small>数据来自 Cloudflare GraphQL Analytics（全账户官方统计，含直连与转发）；每 10 分钟刷新，UTC 00:00 重置。</small>
+<small>归属 Cloudflare 账户：<b>{esc(cf_account_name)}</b> ｜ Account ID：<code class='mono'>{esc(cf_account_id)}</code>（与 qq123.online 所在的 28750834@qq.com 账户独立）。<br>数据来自 Cloudflare GraphQL Analytics（全账户官方统计，含直连与转发）；每 10 分钟刷新，UTC 00:00 重置。</small>
 </div>
 <table><thead><tr><th>模型 ID / 客户端名</th><th>说明</th><th>档位</th><th>Neurons/百万 token（输入/输出）</th><th>备注</th></tr></thead>
 <tbody>{cf_rows}</tbody></table>
