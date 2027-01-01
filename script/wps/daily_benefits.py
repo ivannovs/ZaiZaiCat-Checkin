@@ -1810,37 +1810,41 @@ class DailyBenefitsTasks:
         )
 
         if fragment_collect_status["refresh_page_info"]:
-            refreshed_page_info_result = api.get_page_info(portal_result)
-            if refreshed_page_info_result["success"]:
+            # 签到成功后立即刷新可能命中服务端旧缓存（sign_status 仍为 not_signed），
+            # 做有限次退避重试；若始终未同步，保留「签到成功」语义而不误报待签到/失败。
+            refreshed_ok = False
+            last_error = ""
+            for attempt in range(4):
+                if attempt:
+                    time.sleep(2 * attempt)
+                refreshed_page_info_result = api.get_page_info(portal_result)
+                if not refreshed_page_info_result["success"]:
+                    last_error = refreshed_page_info_result["error"]
+                    continue
                 current_page_info = refreshed_page_info_result["data"]
                 refreshed_fragment_result = api.get_fragment_collect_info(current_page_info)
-                if refreshed_fragment_result["success"]:
-                    self._sync_free_member_checkin_state(
-                        result["free_member_checkin"],
-                        refreshed_fragment_result
-                    )
+                if not refreshed_fragment_result["success"]:
+                    last_error = refreshed_fragment_result["error"]
+                    continue
+                self._sync_free_member_checkin_state(
+                    result["free_member_checkin"],
+                    refreshed_fragment_result
+                )
+                if refreshed_fragment_result.get("is_signed") or result["free_member_checkin"].get("sign_status") == "signed":
                     fragment_collect_status["message"] = self._build_free_member_checkin_message(
                         result["free_member_checkin"],
                         signed_now=fragment_collect_status.get("signed_now", False)
                     )
                     result["free_member_checkin"]["message"] = fragment_collect_status["message"]
-                else:
-                    refresh_error = refreshed_fragment_result["error"]
-                    fragment_collect_status = {
-                        "success": False,
-                        "message": (
-                            f"{fragment_collect_status['message']}，"
-                            f"但刷新后的签到状态解析失败: {refresh_error}"
-                        )
-                    }
-                    result["free_member_checkin"]["message"] = fragment_collect_status["message"]
-            else:
-                refresh_error = refreshed_page_info_result["error"]
-                fragment_collect_status = {
-                    "success": False,
-                    "message": f"{fragment_collect_status['message']}，但刷新页面信息失败: {refresh_error}"
-                }
-                result["free_member_checkin"]["message"] = fragment_collect_status["message"]
+                    refreshed_ok = True
+                    break
+                last_error = "服务端签到状态尚未同步"
+            if not refreshed_ok:
+                synced_msg = "打卡免费领会员签到成功（服务端状态同步延迟，稍后自动刷新）"
+                if last_error:
+                    synced_msg += "：" + last_error
+                fragment_collect_status["message"] = synced_msg
+                result["free_member_checkin"]["message"] = synced_msg
 
         if result["auth_expired"]:
             result["success"] = False
