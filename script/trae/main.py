@@ -364,6 +364,8 @@ class TraeTasks:
             if (not checkin['success'] and checkin.get('code') == 9074
                     and mode == '网页会话'):
                 for attempt in range(WEB_9074_RETRY):
+                    if attempt:
+                        time.sleep(2 * attempt)
                     retry_device = str(random.randint(10 ** 15, 10 ** 16 - 1))
                     self.logger.info(
                         f"🔄 {account_name} 9074 偶发风控，换随机设备重试 "

@@ -108,6 +108,9 @@ class TraeAPI:
             'Accept': 'application/json, text/plain, */*',
             'Content-Type': 'application/json',
             'User-Agent': DEFAULT_USER_AGENT,
+            # 与浏览器签到页一致；缺失 Referer 时领取接口更易返回 9074 风控
+            'Origin': 'https://www.trae.cn',
+            'Referer': 'https://www.trae.cn/ide/checkin',
         }
         if self.device_id:
             headers['x-device-id'] = self.device_id
